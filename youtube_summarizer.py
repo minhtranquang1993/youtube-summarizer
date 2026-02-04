@@ -12,8 +12,14 @@ import urllib.request
 import urllib.error
 
 # ========== CẤU HÌNH ==========
-API_KEY = "AIzaSyCf-qhuwshjwnfyie_VxeNiq-YtWtPAB6U"
-GEMINI_API_URL = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={API_KEY}"
+# Danh sách API keys - tự động chuyển sang key tiếp theo khi gặp lỗi
+API_KEYS = [
+    "AIzaSyDvzqwwuZNZsmW2JhJb37jYAW0P-6YlvK4",
+    "AIzaSyDUVDRgBQ08_DU-yjahJgrp2EdqjklWA5g",
+    "AIzaSyA-O-QxfeobvtUFyDKF0HaoUv4H5pl9yIM",
+    "AIzaSyCpQNoWbloHhHyp_FxwYND7Sy2rTWUrfpM"
+]
+GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key="
 
 SUMMARY_PROMPT = """Bạn là một trợ lý AI chuyên tóm tắt video YouTube. Hãy tóm tắt video này một cách chi tiết và có cấu trúc.
 
@@ -50,7 +56,7 @@ def extract_video_id(url):
 
 
 def summarize_video(url):
-    """Gọi Gemini API để tóm tắt video"""
+    """Gọi Gemini API để tóm tắt video với fallback qua nhiều API keys"""
     payload = {
         "contents": [{
             "parts": [
@@ -70,27 +76,38 @@ def summarize_video(url):
     }
 
     data = json.dumps(payload).encode('utf-8')
-    req = urllib.request.Request(
-        GEMINI_API_URL,
-        data=data,
-        headers={'Content-Type': 'application/json'}
-    )
-
-    try:
-        with urllib.request.urlopen(req, timeout=120) as response:
-            result = json.loads(response.read().decode('utf-8'))
-            if result.get('candidates') and result['candidates'][0].get('content'):
-                return result['candidates'][0]['content']['parts'][0]['text']
-            return "Không nhận được kết quả từ Gemini"
-    except urllib.error.HTTPError as e:
-        error_body = e.read().decode('utf-8')
+    last_error = None
+    
+    # Thử từng API key cho đến khi thành công
+    for i, api_key in enumerate(API_KEYS):
+        api_url = GEMINI_API_BASE + api_key
+        req = urllib.request.Request(
+            api_url,
+            data=data,
+            headers={'Content-Type': 'application/json'}
+        )
+        
         try:
-            error_json = json.loads(error_body)
-            return f"Lỗi API: {error_json.get('error', {}).get('message', str(e))}"
-        except:
-            return f"Lỗi HTTP {e.code}: {error_body[:200]}"
-    except Exception as e:
-        return f"Lỗi: {str(e)}"
+            with urllib.request.urlopen(req, timeout=120) as response:
+                result = json.loads(response.read().decode('utf-8'))
+                if result.get('candidates') and result['candidates'][0].get('content'):
+                    return result['candidates'][0]['content']['parts'][0]['text']
+                last_error = "Không nhận được kết quả từ Gemini"
+        except urllib.error.HTTPError as e:
+            error_body = e.read().decode('utf-8')
+            try:
+                error_json = json.loads(error_body)
+                last_error = f"API key {i+1}: {error_json.get('error', {}).get('message', str(e))}"
+            except:
+                last_error = f"API key {i+1}: HTTP {e.code}"
+            # Tiếp tục thử key tiếp theo
+            continue
+        except Exception as e:
+            last_error = f"API key {i+1}: {str(e)}"
+            continue
+    
+    # Tất cả API keys đều thất bại
+    return f"Lỗi: Tất cả {len(API_KEYS)} API keys đều thất bại. Lỗi cuối: {last_error}"
 
 
 class YouTubeSummarizerApp:
